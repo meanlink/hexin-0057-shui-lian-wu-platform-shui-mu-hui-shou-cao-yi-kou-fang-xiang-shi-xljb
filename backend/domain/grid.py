@@ -15,8 +15,16 @@ def cells(conn, code):
 
 
 def linked_neighbors(grid, center):
+    """Aim cell plus every side-adjacent and corner-adjacent cell.
+
+    Chebyshev distance 1 covers the four side neighbours and the four corner
+    cells, so a leaking edge corner can no longer be missed during sign-off.
+    """
     target = next(item for item in grid if item["code"] == center)
-    return {p["code"] for p in grid if abs(p["x"] - target["x"]) + abs(p["y"] - target["y"]) <= 1}
+    return {
+        p["code"] for p in grid
+        if max(abs(p["x"] - target["x"]), abs(p["y"] - target["y"])) <= 1
+    }
 
 
 def register_grid(conn, code, label, width, length, target_limit, neighbor_limit):

@@ -20,17 +20,22 @@ curl -fsS http://127.0.0.1:18486/openapi.json
 | operator | operator-hexin-demo | 原始测量、估算、换片与复验 |
 | viewer | viewer-hexin-demo | 查估算图和复验单 |
 
-POST /auth/login 获取 Bearer 凭证。渠片方向位于 domain/field.py 与迁移 010，报告与封存见迁移 020，复勘和签审阶段见 domain/rechecks.py 与迁移 030。
+POST /auth/login 获取 Bearer 凭证。渠片方向位于 domain/field.py 与迁移 010，报告与封存见迁移 020，复勘和签审阶段见 domain/rechecks.py 与迁移 030，溢图版本、补测与漂移模型见迁移 040。
 
 ## 剧本
 
 1. 15:00 从 GET /basins/TRAY-EAST 查九格吸水片，读取 GET /trials/SPLASH-09/samples 核对七格原始值，C21 有 7.1 mL。
 2. 15:05 POST /trials/SPLASH-09/surface 排普通克里金任务，查询 GET /jobs/{id}，预测 C22 高于 C11。原始测量形成冻结快照。
-3. 15:15 POST /trials/SPLASH-09/baffles 填 ref、aim_cell，挡片换位只准选模型显示的主要未测溢口。GET /baffles/{ref} 列 C12、C21、C22 三个实测格。
-4. 15:20 POST /baffles/{ref}/rechecks 提交 note 和 readings，每项有 cell_code 与 ml。目标 C22 只有 1.4 mL 仍不够签批，因为邻格 C12 有 3.8 mL 超旁格限。
-5. 15:30 微调后完整重测，C12、C21、C22 分别为 1、2、1 mL，进入待签。
+3. 15:15 POST /trials/SPLASH-09/baffles 填 ref、aim_cell，挡片换位只准选模型显示的主要未测溢口，换位单锚定当时的溢图版本。GET /baffles/{ref} 列 C11、C12、C21、C22 四个格（含对角角格 C11）。
+4. 15:20 POST /baffles/{ref}/rechecks 提交 note、readings 与可选 idempotency_key，每项有 cell_code 与 ml。目标 C22 只有 1.4 mL 仍不够签批，因为旁格 C12 有 3.8 mL 超旁格限；角格 C11 超标同样拦截。
+5. 15:30 微调后完整重测，各格回到限值内，进入待签。同键重试不新增第二张复验单。
 6. 15:40 管理员 POST /baffles/{ref}/release，两轮格量及签发人供收场班查看。
+7. 16:05 灌水后可 POST /trials/{ref}/supplements 追加补测（不动冻结原始值），再次排 surface 生成新版本溢图；旧图与原签发按原时刻仍可在 GET /trials/{ref}/surface/versions 与 ?version=n 回查。
 
 ## 空间模型
 
-使用单位方差指数协方差 exp(−d / 1.4) 和 0.04 块金项。普通克里金的增广方程将权重和约束至 1，从已测五点以上得到未测格估计与方差。选择未测格预计滴量最大者，按曼哈顿侧邻接确定必要复核格。目标准线 2 mL，侧邻准线 3.5 mL。模型与实测职责分别保留。
+使用单位方差指数协方差 exp(−d / 1.4) 和 0.04 块金项。首版溢图用普通克里金：增广方程将权重和约束至 1，从已测五点以上得到未测格估计与方差。校准台沿横轴逐格加大给量时，恒定均值假设会把右端未测格拉向全局均值（实给 2.1 mL 只报约 1.9 mL），中央格却仍对得上。补测后再排的溢图改用线性漂移通用克里金，漂移基函数为 [1, x]，线性给量属于该基函数空间，十二乘十二满盘八十格实测时各未测格与实给相差不超过 0.1 mL，中央格同样达标。选择未测格预计滴量最大者，按切比雪夫距离 1（侧邻加四角）确定必要复核格。目标准线 2 mL，侧邻准线 3.5 mL。模型与实测职责分别保留，溢图按版本留存，复验单按幂等键去重，写入失败不覆盖旧版签发。
+
+## 校准槽示例
+
+TRAY-LINEAR / SPLASH-12 是随 seed 安装的 12×12 校准槽：80 格实测、给量沿横轴逐格线性加大（右列真值 2.1 mL）。首版普通克里金在右端欠报，补测右端格后第二版漂移模型把全部未测格拉回 0.1 mL 公差内；排任务到溢图可读的求解过程在 2 秒以内。

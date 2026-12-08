@@ -1,5 +1,5 @@
 from decimal import Decimal
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.access import allow
@@ -7,7 +7,7 @@ from core.db import transaction
 from core.jobs import enqueue
 from domain.field import GridReading, TrialForm, measure, register_trial, samples, trial
 from domain.grid import basin, cells, register_grid
-from domain.surfaces import surface
+from domain.surfaces import add_supplement, surface, versions
 
 router = APIRouter(tags=["Catchment tray and spatial model"])
 
@@ -53,6 +53,12 @@ def append_point(ref: str, form: GridReading, _user=Depends(allow("operator"))):
         return measure(conn, ref, form)
 
 
+@router.post("/trials/{ref}/supplements", status_code=201)
+def append_supplement(ref: str, form: GridReading, user=Depends(allow("operator"))):
+    with transaction() as conn:
+        return add_supplement(conn, ref, form, user["username"])
+
+
 @router.post("/trials/{ref}/surface", status_code=202)
 def queue_surface(ref: str, _user=Depends(allow("operator"))):
     with transaction() as conn:
@@ -61,6 +67,13 @@ def queue_surface(ref: str, _user=Depends(allow("operator"))):
 
 
 @router.get("/trials/{ref}/surface")
-def read_surface(ref: str, _user=Depends(allow())):
+def read_surface(ref: str, version: int | None = Query(default=None, ge=1),
+                 _user=Depends(allow())):
     with transaction() as conn:
-        return surface(conn, ref)
+        return surface(conn, ref, version)
+
+
+@router.get("/trials/{ref}/surface/versions")
+def surface_versions(ref: str, _user=Depends(allow())):
+    with transaction() as conn:
+        return {"trial_ref": ref, "versions": versions(conn, ref)}
